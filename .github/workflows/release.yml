@@ -1,0 +1,88 @@
+name: Release Windows
+
+on:
+  push:
+    branches: [claude/vigilant-goldberg-x0w43l]
+    paths: ['.github/**']
+
+permissions:
+  contents: write
+
+env:
+  VERSION: v1.4
+  TARGET: 570f8179890ffda5c4cb16c042c0c523c3ae436e
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Il codice dell'app coincide con il commit da rilasciare
+        run: |
+          git diff --exit-code $env:TARGET HEAD -- . ':!.github'
+          if ($LASTEXITCODE) { exit 1 }
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: pip install -r requirements.txt pyinstaller
+      - name: FFmpeg
+        run: |
+          $u = 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip'
+          curl.exe -fsSL --retry 3 -o "$env:RUNNER_TEMP/ff.zip" $u
+          if ($LASTEXITCODE) { exit 1 }
+          $want = (curl.exe -fsSL --retry 3 "$u.sha256").Trim().Split(' ')[0]
+          $got = (Get-FileHash "$env:RUNNER_TEMP/ff.zip" -Algorithm SHA256).Hash
+          if ($got -ne $want) { throw "SHA256 errato: $got / $want" }
+          Expand-Archive "$env:RUNNER_TEMP/ff.zip" "$env:RUNNER_TEMP/ff"
+          New-Item -ItemType Directory -Force ffmpeg/bin | Out-Null
+          Get-ChildItem "$env:RUNNER_TEMP/ff" -Recurse -Include ffmpeg.exe,ffprobe.exe | Copy-Item -Destination ffmpeg/bin
+          Get-ChildItem ffmpeg/bin
+      - name: Prove della GUI su Windows
+        run: |
+          $bad = @()
+          foreach ($s in 'muxed','dash','webm','audio','video','cancel','close') {
+            Write-Host "##### $s"
+            python .github/smoke_test.py $s
+            if ($LASTEXITCODE) { $bad += "$s=$LASTEXITCODE" }
+          }
+          if ($bad) { Write-Host "::error::Falliti: $bad"; exit 1 }
+          Write-Host "::notice::Prove Windows superate"
+      - name: YouTube reale (informativo, i runner sono spesso bloccati)
+        run: |
+          python .github/smoke_test.py youtube 2>&1 | Tee-Object yt.log
+          $r = $LASTEXITCODE
+          $e = (Select-String -Path yt.log -Pattern 'ERRORE|WARN|ESITO' | Select-Object -First 4 | ForEach-Object Line) -join ' | '
+          Write-Host "::notice::YouTube rc=$r $e"
+          Remove-Item yt.log
+          exit 0
+      - run: pyinstaller --noconfirm yt-dlp-gui.spec
+      - name: L'eseguibile parte e trova FFmpeg incluso
+        run: |
+          $d = New-Item -ItemType Directory "$env:RUNNER_TEMP/pulita"
+          Copy-Item dist/yt-dlp-gui.exe $d
+          Start-Process "$d/yt-dlp-gui.exe"
+          $t = ''
+          foreach ($i in 1..60) {
+            Start-Sleep 1
+            $t = (Get-Process yt-dlp-gui -ErrorAction SilentlyContinue | Where-Object MainWindowTitle | Select-Object -First 1).MainWindowTitle
+            if ($t) { break }
+          }
+          Start-Sleep 5
+          $n = @(Get-Process yt-dlp-gui -ErrorAction SilentlyContinue).Count
+          Write-Host "::notice::Finestra '$t', processi $n"
+          Get-Process yt-dlp-gui -ErrorAction SilentlyContinue | Stop-Process -Force
+          if ($t -notlike 'yt-dlp GUI*' -or $n -lt 1) { exit 1 }
+      - name: Bozza di release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $h = (Get-FileHash dist/yt-dlp-gui.exe -Algorithm SHA256).Hash.ToLower()
+          Write-Host "::notice::sha256 $h"
+          gh release create $env:VERSION dist/yt-dlp-gui.exe --draft --target $env:TARGET --title $env:VERSION --notes "SHA256: $h"
+          if ($LASTEXITCODE) { exit 1 }
