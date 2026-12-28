@@ -1,11 +1,16 @@
 # -*- mode: python ; coding: utf-8 -*-
+import os
+
+# FFmpeg viene incluso solo se presente: senza, l'app propone l'installazione al primo avvio
+ffmpeg_dir = os.path.join(SPECPATH, 'ffmpeg', 'bin')
+ffmpeg_datas = [(ffmpeg_dir, 'ffmpeg/bin')] if os.path.isdir(ffmpeg_dir) else []
 
 
 a = Analysis(
     ['main.py'],
     pathex=[],
     binaries=[],
-    datas=[('ffmpeg\\bin', 'ffmpeg/bin')],
+    datas=ffmpeg_datas,
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},

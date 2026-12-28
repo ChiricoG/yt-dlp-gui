@@ -1,5 +1,6 @@
 from PySide6.QtCore import QObject, Signal
 from yt_dlp import YoutubeDL
+from yt_dlp.utils import DownloadCancelled
 import os
 import time
 from utils import (
@@ -27,6 +28,15 @@ class YtDlpDownloader(QObject):
         self.log_signal.emit(sanitize_log_text(msg))
 
     def run(self):
+        # "finished" va emesso sempre, altrimenti la GUI resta bloccata in download
+        try:
+            self._run()
+        except Exception as e:
+            self._log(f"[ERRORE] Errore imprevisto: {e}")
+        finally:
+            self.finished.emit()
+
+    def _run(self):
         snap = get_ffmpeg_snapshot()
         if snap["local_valid"]:
             self._log(
@@ -49,6 +59,7 @@ class YtDlpDownloader(QObject):
             "writesubtitles": self.options["subs"],
             "writeautomaticsub": self.options["subs"],
             "progress_hooks": [self._hook],
+            "match_filter": self._check_cancelled,
             "keepvideo": False,
             "logger": self,
         }
@@ -69,8 +80,9 @@ class YtDlpDownloader(QObject):
             ydl_opts["postprocessors"] = []
         else:
             ydl_opts["merge_output_format"] = "mp4"
+            # L'unione audio+video la aggiunge yt-dlp quando serve: inserire qui
+            # FFmpegMerger la eseguirebbe due volte, facendo fallire il download.
             ydl_opts["postprocessors"] = [
-                {"key": "FFmpegMerger"},
                 {"key": "FFmpegVideoConvertor", "preferedformat": "mp4"},
             ]
 
@@ -115,11 +127,12 @@ class YtDlpDownloader(QObject):
                     else:
                         self._log("[OK] Download completato!")
 
+                except DownloadCancelled:
+                    annullato = True
+                    break
+
                 except Exception as e:
                     msg = str(e)
-                    if "Download annullato dall'utente" in msg:
-                        annullato = True
-                        break
                     errore_rilevato = True
                     if "[WinError 2]" in msg:
                         self._log(
@@ -158,8 +171,6 @@ class YtDlpDownloader(QObject):
             else:
                 self._log("[ERRORE] Download fallito.")
 
-        self.finished.emit()
-
     def _build_format(self):
         q = self.options["quality"].lower()
 
@@ -179,22 +190,30 @@ class YtDlpDownloader(QObject):
                 )
             return "bestvideo[ext=mp4]/bestvideo"
 
-        if q == "best":
-            return "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best"
         if q == "worst":
             return "worstvideo+worstaudio/worst"
         if q.endswith("p") and q[:-1].isdigit():
             height = q[:-1]
             return (
                 f"bestvideo[height<={height}][ext=mp4]+bestaudio[ext=m4a]/"
-                f"best[height<={height}][ext=mp4]/best"
+                f"bestvideo[height<={height}]+bestaudio/"
+                f"best[height<={height}][ext=mp4]/best[height<={height}]/best"
             )
 
-        return "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best"
+        return (
+            "bestvideo[ext=mp4]+bestaudio[ext=m4a]/"
+            "bestvideo+bestaudio/best[ext=mp4]/best"
+        )
+
+    def _check_cancelled(self, info_dict=None, *, incomplete=False):
+        """Usato anche come match_filter: ferma playlist e simulazioni, dove gli
+        hook di avanzamento non vengono chiamati. None = scarica il video."""
+        if self.stop_requested:
+            raise DownloadCancelled("Download annullato dall'utente")
+        return None
 
     def _hook(self, d):
-        if self.stop_requested:
-            raise ValueError("Download annullato dall'utente")
+        self._check_cancelled()
 
         if d["status"] == "downloading":
             percent = sanitize_log_text(d.get("_percent_str", "N/A").strip())

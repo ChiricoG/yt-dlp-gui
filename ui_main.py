@@ -2,10 +2,10 @@ import os
 import tempfile
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
-    QLabel, QLineEdit, QTextEdit, QPushButton, QRadioButton,
+    QLabel, QLineEdit, QPlainTextEdit, QPushButton, QRadioButton,
     QComboBox, QFileDialog, QCheckBox, QProgressBar, QButtonGroup,
 )
-from PySide6.QtCore import Qt, QThread
+from PySide6.QtCore import QThread
 from downloader import YtDlpDownloader
 from utils import (
     get_ffmpeg_status,
@@ -23,14 +23,15 @@ class MainWindow(QMainWindow):
         self.setMinimumSize(600, 500)
         self.is_downloading = False
         self.worker = None
-        self.thread = None
+        self.download_thread = None
+        self._closing = False
         self._init_ui()
 
     def _init_ui(self):
         central = QWidget()
         layout = QVBoxLayout()
 
-        self.url_input = QTextEdit()
+        self.url_input = QPlainTextEdit()
         self.url_input.setPlaceholderText("Incolla uno o più URL (uno per riga, oppure separati da spazi)")
         self.url_input.setMaximumHeight(80)
         layout.addWidget(QLabel("URL Video:"))
@@ -75,7 +76,7 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.progress_label)
         layout.addWidget(self.progress_bar)
 
-        self.log_output = QTextEdit()
+        self.log_output = QPlainTextEdit()
         self.log_output.setReadOnly(True)
         layout.addWidget(QLabel("Log download:"))
         layout.addWidget(self.log_output)
@@ -99,7 +100,7 @@ class MainWindow(QMainWindow):
             self.dest_path.setText(folder)
 
     def log(self, msg):
-        self.log_output.append(sanitize_log_text(msg))
+        self.log_output.appendPlainText(sanitize_log_text(msg))
 
     def update_progress(self, current, total):
         if total > 0:
@@ -139,7 +140,7 @@ class MainWindow(QMainWindow):
         return dest
 
     def start_download(self):
-        if self.is_downloading or (self.thread and self.thread.isRunning()):
+        if self.is_downloading:
             self.log("[ERRORE] Attendi la fine del download in corso.")
             return
 
@@ -175,25 +176,31 @@ class MainWindow(QMainWindow):
             "simulate": simulate,
         }
 
-        self.thread = QThread()
+        self.download_thread = QThread()
         self.worker = YtDlpDownloader(options)
-        self.worker.moveToThread(self.thread)
+        self.worker.moveToThread(self.download_thread)
 
-        self.thread.started.connect(self.worker.run)
+        self.download_thread.started.connect(self.worker.run)
         self.worker.log_signal.connect(self.log)
         self.worker.progress_signal.connect(self.update_progress)
-        self.worker.finished.connect(self.on_download_finished)
-        self.worker.finished.connect(self.thread.quit)
-        self.worker.finished.connect(self.worker.deleteLater)
-        self.thread.finished.connect(self.thread.deleteLater)
+        self.worker.finished.connect(self.download_thread.quit)
+        # La GUI si aggiorna solo a thread terminato: rilasciare un QThread
+        # ancora in esecuzione fa terminare l'intera applicazione.
+        self.download_thread.finished.connect(self.on_download_finished)
 
         self.is_downloading = True
-        self.thread.start()
+        self.download_thread.start()
 
     def on_download_finished(self):
+        self.download_thread.wait()
         self.is_downloading = False
         self.worker = None
-        self.thread = None
+        self.download_thread = None
+
+        if self._closing:
+            self.close()
+            return
+
         self.download_button.setText("Avvia Download")
         self.download_button.setEnabled(True)
         self.progress_bar.setVisible(False)
@@ -203,8 +210,21 @@ class MainWindow(QMainWindow):
         self.activateWindow()
 
     def closeEvent(self, event):
-        if self.is_downloading and self.worker:
-            self.worker.stop_requested = True
-            if self.thread and self.thread.isRunning():
-                self.thread.wait(10000)
-        event.accept()
+        if not self.is_downloading:
+            event.accept()
+            return
+
+        if self._closing:
+            # Seconda richiesta di chiusura: l'utente non vuole attendere oltre.
+            os._exit(0)
+
+        # Annulla il download e chiude la finestra appena il thread termina.
+        self._closing = True
+        self.worker.stop_requested = True
+        self.download_button.setText("Chiusura in corso...")
+        self.download_button.setEnabled(False)
+        self.log(
+            "[INFO] Annullamento in corso, la finestra si chiuderà al termine. "
+            "Chiudi di nuovo per forzare l'uscita."
+        )
+        event.ignore()

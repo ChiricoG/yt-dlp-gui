@@ -38,7 +38,7 @@ yt-dlp-gui/
 
 ## Requirements
 
-- Python 3.8+
+- Python 3.11+ (required by current `yt-dlp` releases)
 - Windows (current target platform)
 
 ```bash
@@ -48,7 +48,7 @@ pip install -r requirements.txt
 If `requirements.txt` is missing:
 
 ```bash
-pip install PySide6 yt-dlp
+pip install PySide6 "yt-dlp[default,deno]"
 ```
 
 For building a standalone executable:
@@ -73,9 +73,9 @@ On first start, if FFmpeg is not found, a dialog offers to download it or open m
 
 At startup and before downloads, the app looks for FFmpeg in this order:
 
-1. **System PATH** — globally installed `ffmpeg`
-2. **Persistent local copy** — `ffmpeg/bin/` next to the project (dev) or next to the `.exe` (release)
-3. **PyInstaller bundle** — `ffmpeg/bin/` included via `--add-data` (extracted under `sys._MEIPASS` at runtime)
+1. **Persistent local copy** — `ffmpeg/bin/` next to the project (dev) or next to the `.exe` (release)
+2. **PyInstaller bundle** — `ffmpeg/bin/` included via `--add-data` (extracted under `sys._MEIPASS` at runtime)
+3. **System PATH** — globally installed `ffmpeg`
 
 | Mode | Persistent path (`ffmpeg/bin/`) | Bundled path (`_MEIPASS`) |
 |------|----------------------------------|---------------------------|
@@ -116,6 +116,7 @@ The executable is created under `dist/`.
 ## Notes
 
 - Merge, remux, and MP3 extraction require FFmpeg.
+- YouTube requires a JavaScript runtime ([Deno](https://deno.com/)). `requirements.txt` installs it for development; for the built `.exe`, install Deno globally or place `deno.exe` next to the executable.
 - Only Windows is supported in this setup (`ffmpeg.exe` paths); cross-platform support would need path and binary name adjustments in `utils.py`.
 - The simulation checkbox runs yt-dlp in dry-run mode; destination folder is optional (defaults to the system temp directory).
 - Multiple URLs: one per line, or separated by spaces.

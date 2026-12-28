@@ -87,6 +87,8 @@ def _is_valid_ffmpeg_dir(directory, use_cache=True):
                 stderr=subprocess.DEVNULL,
                 check=True,
                 timeout=10,
+                # Evita il lampo di una console con l'exe --noconsole (0 fuori da Windows)
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
             result = True
         except (OSError, subprocess.SubprocessError):

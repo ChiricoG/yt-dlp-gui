@@ -1,4 +1,5 @@
-yt-dlp>=2024.0.0
+# default: include yt-dlp-ejs; deno: runtime JavaScript. Entrambi necessari per YouTube
+yt-dlp[default,deno]>=2025.11.12
 PySide6>=6.6
 
 # Optional, for building standalone executable:

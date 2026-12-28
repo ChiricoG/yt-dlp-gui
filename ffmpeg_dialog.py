@@ -1,4 +1,5 @@
 import os
+import shutil
 import zipfile
 import urllib.request
 from utils import get_persistent_ffmpeg_dir, get_ffmpeg_status, invalidate_ffmpeg_cache
@@ -21,9 +22,17 @@ class FFmpegDownloadWorker(QThread):
         self.zip_url = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip"
 
     def run(self):
+        zip_path = os.path.join(self.target_dir, "ffmpeg.zip")
+        try:
+            self._install(zip_path)
+        except Exception as e:
+            self.finished_signal.emit(False, str(e))
+        else:
+            self.finished_signal.emit(True, "")
+
+    def _install(self, zip_path):
         try:
             os.makedirs(self.target_dir, exist_ok=True)
-            zip_path = os.path.join(self.target_dir, "ffmpeg.zip")
 
             self.progress_signal.emit(0, "Connessione in corso per il download...")
 
@@ -59,29 +68,28 @@ class FFmpegDownloadWorker(QThread):
                 for file_info in zip_ref.infolist():
                     filename = os.path.basename(file_info.filename)
                     if filename in ["ffmpeg.exe", "ffprobe.exe"]:
-                        source = zip_ref.open(file_info)
                         target_path = os.path.join(self.target_dir, filename)
-                        with open(target_path, "wb") as target_file:
-                            target_file.write(source.read())
-                        source.close()
+                        with zip_ref.open(file_info) as source, open(
+                            target_path, "wb"
+                        ) as target_file:
+                            shutil.copyfileobj(source, target_file)
                         extracted_count += 1
 
+            if extracted_count < 2:
+                raise RuntimeError(
+                    "Impossibile trovare ffmpeg.exe o ffprobe.exe nel pacchetto scaricato."
+                )
+
+            invalidate_ffmpeg_cache()
+            if not get_ffmpeg_status():
+                raise RuntimeError("I file installati non sono eseguibili su questo sistema.")
+            self.progress_signal.emit(100, "Installazione completata con successo!")
+        finally:
+            # Rimuove l'archivio anche se download o estrazione falliscono
             try:
                 os.remove(zip_path)
             except OSError:
                 pass
-
-            if extracted_count >= 2:
-                invalidate_ffmpeg_cache()
-                self.progress_signal.emit(100, "Installazione completata con successo!")
-                self.finished_signal.emit(True, "")
-            else:
-                self.finished_signal.emit(
-                    False,
-                    "Impossibile trovare ffmpeg.exe o ffprobe.exe nel pacchetto scaricato.",
-                )
-        except Exception as e:
-            self.finished_signal.emit(False, str(e))
 
 
 class FFmpegDialog(QDialog):
@@ -93,6 +101,7 @@ class FFmpegDialog(QDialog):
         self.setModal(True)
         self.target_dir = get_persistent_ffmpeg_dir()
         self.success = False
+        self.worker = None
         self._init_ui()
 
     def _init_ui(self):
@@ -166,7 +175,15 @@ class FFmpegDialog(QDialog):
         self.progress_bar.setValue(percent)
         self.status_label.setText(message)
 
+    def reject(self):
+        # Esc o X durante l'installazione distruggerebbero il thread in esecuzione
+        if self.worker is not None:
+            return
+        super().reject()
+
     def on_download_finished(self, success, error_msg):
+        self.worker.wait()
+        self.worker = None
         if success:
             QMessageBox.information(
                 self,
