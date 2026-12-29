@@ -12,6 +12,7 @@ _CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 FFMPEG_EXE = "ffmpeg.exe" if sys.platform == "win32" else "ffmpeg"
 FFPROBE_EXE = "ffprobe.exe" if sys.platform == "win32" else "ffprobe"
+DENO_EXE = "deno.exe" if sys.platform == "win32" else "deno"
 
 _dir_cache: dict[str, bool] = {}
 _ffmpeg_snapshot: dict | None = None
@@ -171,6 +172,12 @@ def get_ffmpeg_status():
 
 def get_ffmpeg_location_for_ytdlp():
     return get_ffmpeg_snapshot()["ytdlp_location"]
+
+
+def get_bundled_deno_path():
+    """Deno incluso nel bundle PyInstaller, None se assente (yt-dlp lo cerca da solo)."""
+    path = os.path.join(get_bundle_dir(), "deno", DENO_EXE)
+    return path if os.path.isfile(path) else None
 
 
 def parse_urls(text):

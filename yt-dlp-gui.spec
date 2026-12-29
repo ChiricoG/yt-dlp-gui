@@ -5,12 +5,20 @@ import os
 ffmpeg_dir = os.path.join(SPECPATH, 'ffmpeg', 'bin')
 ffmpeg_datas = [(ffmpeg_dir, 'ffmpeg/bin')] if os.path.isdir(ffmpeg_dir) else []
 
+# Deno (runtime JavaScript per YouTube) viene installato da requirements.txt
+try:
+    from deno import find_deno_bin
+    deno_datas = [(find_deno_bin(), 'deno')]
+except (ImportError, FileNotFoundError):
+    print('ATTENZIONE: Deno non trovato, non sara incluso nell\'eseguibile')
+    deno_datas = []
+
 
 a = Analysis(
     ['main.py'],
     pathex=[],
     binaries=[],
-    datas=ffmpeg_datas,
+    datas=ffmpeg_datas + deno_datas,
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},

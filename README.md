@@ -116,7 +116,7 @@ The executable is created under `dist/`.
 ## Notes
 
 - Merge, remux, and MP3 extraction require FFmpeg.
-- YouTube requires a JavaScript runtime ([Deno](https://deno.com/)). `requirements.txt` installs it for development; for the built `.exe`, install Deno globally or place `deno.exe` next to the executable.
+- YouTube requires a JavaScript runtime ([Deno](https://deno.com/)). `requirements.txt` installs it, and `yt-dlp-gui.spec` bundles it into the `.exe`, so end users do not need to install anything. The manual `pyinstaller main.py ...` command does not bundle it: in that case install Deno globally or place `deno.exe` next to the executable.
 - Only Windows is supported in this setup (`ffmpeg.exe` paths); cross-platform support would need path and binary name adjustments in `utils.py`.
 - The simulation checkbox runs yt-dlp in dry-run mode; destination folder is optional (defaults to the system temp directory).
 - Multiple URLs: one per line, or separated by spaces.

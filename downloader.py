@@ -4,6 +4,7 @@ from yt_dlp.utils import DownloadCancelled
 import os
 import time
 from utils import (
+    get_bundled_deno_path,
     get_ffmpeg_location_for_ytdlp,
     get_ffmpeg_snapshot,
     get_local_ffmpeg_path,
@@ -67,6 +68,11 @@ class YtDlpDownloader(QObject):
         ffmpeg_location = get_ffmpeg_location_for_ytdlp()
         if ffmpeg_location:
             ydl_opts["ffmpeg_location"] = ffmpeg_location
+
+        # Runtime JavaScript richiesto da yt-dlp per YouTube
+        deno_path = get_bundled_deno_path()
+        if deno_path:
+            ydl_opts["js_runtimes"] = {"deno": {"path": deno_path}}
 
         if self.options["audio_only"]:
             ydl_opts["postprocessors"] = [
