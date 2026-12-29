@@ -13,7 +13,7 @@ FFmpeg is resolved automatically so the app can run on Windows without a global 
 - Optional subtitles download
 - Simulation mode (dry run, no files written)
 - First-run FFmpeg setup dialog (download or manual install)
-- Simple interface using PySide6
+- Simple interface using PySide6, with light and dark themes that follow the system
 
 ---
 
@@ -23,6 +23,7 @@ FFmpeg is resolved automatically so the app can run on Windows without a global 
 yt-dlp-gui/
 ├── main.py              # Entry point
 ├── ui_main.py           # Main GUI
+├── theme.py             # Light/dark theme
 ├── downloader.py        # yt-dlp download handler
 ├── utils.py             # Paths and FFmpeg detection
 ├── ffmpeg_dialog.py     # FFmpeg missing / install dialog

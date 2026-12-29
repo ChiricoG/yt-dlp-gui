@@ -14,6 +14,7 @@ from utils import (
 class YtDlpDownloader(QObject):
     log_signal = Signal(str)
     progress_signal = Signal(int, int)  # (current, total)
+    item_progress_signal = Signal(float, str, str)  # (percentuale, velocità, tempo restante)
     finished = Signal()
 
     def __init__(self, options):
@@ -22,6 +23,7 @@ class YtDlpDownloader(QObject):
         self.current_url_index = 0
         self.total_urls = len(options["urls"])
         self.stop_requested = False
+        self.outcome = "error"  # "ok", "cancelled" o "error"
         self._last_progress_log = 0.0
         self._last_progress_pct = ""
 
@@ -154,6 +156,7 @@ class YtDlpDownloader(QObject):
 
         self._log("\n" + "=" * 50)
         if annullato:
+            self.outcome = "cancelled"
             if self.total_urls > 1:
                 self._log(
                     f"[ANNULLATO] {success_count}/{self.total_urls} download completati "
@@ -162,6 +165,7 @@ class YtDlpDownloader(QObject):
             else:
                 self._log("[ANNULLATO] Download annullato dall'utente.")
         elif not errore_rilevato:
+            self.outcome = "ok"
             if self.total_urls > 1:
                 self._log(
                     f"[OK] COMPLETATO - tutti i {self.total_urls} download eseguiti con successo!"
@@ -231,13 +235,11 @@ class YtDlpDownloader(QObject):
 
             speed = sanitize_log_text(d.get("_speed_str", "N/A").strip())
             eta = sanitize_log_text(d.get("_eta_str", "N/A"))
-            if self.total_urls > 1:
-                self._log(
-                    f"[{self.current_url_index}/{self.total_urls}] "
-                    f"{percent} @ {speed} ETA {eta}"
-                )
-            else:
-                self._log(f"{percent} @ {speed} ETA {eta}")
+            try:
+                value = float(percent.rstrip("%"))
+            except ValueError:
+                value = -1.0  # dimensione totale sconosciuta
+            self.item_progress_signal.emit(value, speed, eta)
 
         elif d["status"] == "finished":
             if self.total_urls > 1:
