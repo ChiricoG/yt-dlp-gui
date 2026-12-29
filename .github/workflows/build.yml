@@ -1,16 +1,11 @@
-name: Release Windows
+name: Build Windows
 
 on:
   push:
     branches: [claude/vigilant-goldberg-x0w43l]
-    paths: ['.github/**']
 
 permissions:
-  contents: write
-
-env:
-  VERSION: v1.4
-  TARGET: 570f8179890ffda5c4cb16c042c0c523c3ae436e
+  contents: read
 
 jobs:
   build:
@@ -21,12 +16,6 @@ jobs:
         shell: pwsh
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Il codice dell'app coincide con il commit da rilasciare
-        run: |
-          git diff --exit-code $env:TARGET HEAD -- . ':!.github'
-          if ($LASTEXITCODE) { exit 1 }
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
@@ -62,10 +51,11 @@ jobs:
           Remove-Item yt.log
           exit 0
       - run: pyinstaller --noconfirm yt-dlp-gui.spec
-      - name: L'eseguibile parte e trova FFmpeg incluso
+      - name: L'eseguibile parte e trova FFmpeg e Deno inclusi
         run: |
           $d = New-Item -ItemType Directory "$env:RUNNER_TEMP/pulita"
           Copy-Item dist/yt-dlp-gui.exe $d
+          $t0 = Get-Date
           Start-Process "$d/yt-dlp-gui.exe"
           $t = ''
           foreach ($i in 1..60) {
@@ -73,16 +63,20 @@ jobs:
             $t = (Get-Process yt-dlp-gui -ErrorAction SilentlyContinue | Where-Object MainWindowTitle | Select-Object -First 1).MainWindowTitle
             if ($t) { break }
           }
-          Start-Sleep 5
+          $sec = [int]((Get-Date) - $t0).TotalSeconds
+          $mei = (Get-ChildItem $env:TEMP -Directory -Filter '_MEI*' | Select-Object -First 1).FullName
+          python .github/smoke_test.py deno $mei
+          $deno = $LASTEXITCODE
           $n = @(Get-Process yt-dlp-gui -ErrorAction SilentlyContinue).Count
-          Write-Host "::notice::Finestra '$t', processi $n"
+          Write-Host "::notice::Finestra '$t', processi $n, avvio ${sec}s, deno rc=$deno"
           Get-Process yt-dlp-gui -ErrorAction SilentlyContinue | Stop-Process -Force
-          if ($t -notlike 'yt-dlp GUI*' -or $n -lt 1) { exit 1 }
-      - name: Bozza di release
-        env:
-          GH_TOKEN: ${{ github.token }}
+          if ($t -notlike 'yt-dlp GUI*' -or $n -lt 1 -or $deno) { exit 1 }
+      - name: Hash
         run: |
-          $h = (Get-FileHash dist/yt-dlp-gui.exe -Algorithm SHA256).Hash.ToLower()
-          Write-Host "::notice::sha256 $h"
-          gh release create $env:VERSION dist/yt-dlp-gui.exe --draft --target $env:TARGET --title $env:VERSION --notes "SHA256: $h"
-          if ($LASTEXITCODE) { exit 1 }
+          $f = Get-Item dist/yt-dlp-gui.exe
+          Write-Host "::notice::sha256 $((Get-FileHash $f).Hash.ToLower()) byte $($f.Length)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yt-dlp-gui-windows
+          path: dist/yt-dlp-gui.exe
+          if-no-files-found: error

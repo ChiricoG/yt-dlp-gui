@@ -6,6 +6,28 @@ sys.path.insert(0, ROOT)
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.stdout.reconfigure(encoding="utf-8")
 
+if sys.argv[1] == "deno":
+    # Uso: smoke_test.py deno <cartella _MEIxxxx di un eseguibile in esecuzione>
+    sys.frozen, sys._MEIPASS = True, sys.argv[2]
+    import downloader
+    seen = []
+
+    class Spy(downloader.YoutubeDL):
+        def __init__(self, params):
+            super().__init__(params)
+            seen.append(self._js_runtimes["deno"].info)
+
+    downloader.YoutubeDL = Spy
+    downloader.YtDlpDownloader({
+        "urls": [], "output_path": ".", "simulate": True, "subs": False,
+        "audio_only": False, "video_only": False, "quality": "best"}).run()
+    info = seen[0]
+    print(info)
+    ok = info and info.supported and info.path.startswith(sys.argv[2])
+    js = subprocess.run([info.path, "eval", "console.log(6*7)"], capture_output=True, text=True) if ok else None
+    print("ESITO:", "OK" if ok and js.stdout.strip() == "42" else f"FALLITO {js}")
+    sys.exit(0 if ok and js.stdout.strip() == "42" else 1)
+
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication
 import ui_main
