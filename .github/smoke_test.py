@@ -77,6 +77,23 @@ def make_media(folder):
         subprocess.run([get_local_ffmpeg_path(), "-v", "error", "-y", *src, *args], cwd=folder, check=True)
 
 
+if sys.argv[1] == "screenshot":
+    # Uso: smoke_test.py screenshot <cartella>
+    from theme import apply_theme
+    app = QApplication([])
+    for scheme in ("light", "dark"):
+        apply_theme(app, dark=scheme == "dark")
+        window = ui_main.MainWindow()
+        window.show()
+        window.url_input.setPlainText("https://www.esempio.it/video/123")
+        window.checkbox_subs.setChecked(True)
+        window._set_running(True)
+        window.update_progress(0, 1)
+        window.update_item_progress(43.0, "2.10MiB/s", "00:12")
+        app.processEvents()
+        assert window.grab().save(os.path.join(sys.argv[2], f"{scheme}.png"))
+    sys.exit(0)
+
 name = sys.argv[1]
 path, mode, expected = SCENARIOS[name]
 media, out = tempfile.mkdtemp(), tempfile.mkdtemp()

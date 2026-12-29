@@ -42,6 +42,18 @@ jobs:
           }
           if ($bad) { Write-Host "::error::Falliti: $bad"; exit 1 }
           Write-Host "::notice::Prove Windows superate"
+      - name: Immagini della GUI
+        env:
+          QT_QPA_PLATFORM: windows
+        run: |
+          New-Item -ItemType Directory shots | Out-Null
+          python .github/smoke_test.py screenshot shots
+          if ($LASTEXITCODE) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: immagini-gui
+          path: shots/*.png
+          if-no-files-found: error
       - name: YouTube reale (informativo, i runner sono spesso bloccati)
         run: |
           python .github/smoke_test.py youtube 2>&1 | Tee-Object yt.log
